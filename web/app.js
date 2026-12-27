@@ -71,7 +71,16 @@ const three = t => h`<div class="card three">${[['Pemasukan', t.income], ['Penge
 const tabs = (key, list) => h`<div class="tabs">${list.map(([v, label]) => h`<button data-act="ui" data-key="${key}" data-value="${v}" aria-pressed="${ui[key] === v}">${label}</button>`)}</div>`;
 // Nilai pilihan: "w2" berarti 2 minggu, "3" berarti 3 bulan, "0" tidak diingatkan.
 const REPEAT = [['0', 'Tidak perlu'], ...[1, 2, 3].map(n => [`w${n}`, `${n} minggu lagi`]), ...[1, 2, 3, 4, 6, 12].map(n => [`${n}`, `${n} bulan lagi`])];
-const repeatOf = f => { const v = f.get('repeat'); return v[0] === 'w' ? { months: 0, weeks: Number(v.slice(1)) } : { months: Number(v), weeks: 0 }; };
+const WARRANTY = [['0', 'Tanpa garansi'], ...[1, 2, 3].map(n => [`w${n}`, `${n} minggu`]), ...[1, 2, 3, 6, 12].map(n => [`${n}`, `${n} bulan`])];
+const spanCode = s => !s ? '0' : s.weeks ? `w${s.weeks}` : `${s.months}`;
+const spanOf = v => v[0] === 'w' ? { months: 0, weeks: Number(v.slice(1)) } : { months: Number(v), weeks: 0 };
+const warrantyField = j => h`<label>Garansi servis<select name="warranty">${options(WARRANTY, spanCode(j.warranty))}</select></label>`;
+const warrantyOf = f => f.get('warranty') === '0' ? null : spanOf(f.get('warranty'));
+function warrantyRow(j) {
+  const left = L.warrantyDays(j, today()), active = left >= 0;
+  return h`<a class="row" href="#/servis/${j.id}"><span class="grow">${j.items.map(i => i.name).join(', ')}<br><small>${active ? 'Berlaku sampai' : 'Berakhir'} ${L.dateText(L.warrantyEnd(j))}${active && ` · ${left ? `sisa ${left} hari` : 'hari terakhir'}`}</small></span>
+    ${pill(active ? ['Aktif', '#23702A'] : ['Habis', '#5C6875'])}</a>`;
+}
 const activeJobs = () => db.jobs.filter(j => !j.done).sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
 const statusOf = j => L.jobStatus(j, today(), clock());
 
@@ -176,7 +185,7 @@ const PAGES = {
     return { title: j.done ? 'Ubah info pembayaran' : 'Selesaikan servis', body: h`<form data-form="${j.done ? 'payJob' : 'completeJob'}" data-id="${j.id}">
       <div class="card"><div class="head"><span>${L.find(db.customers, j.customerId).name}</span><b class="strong">${L.rp(due)}</b></div><small>${j.done ? 'Sisa tagihan' : 'Total biaya. Ubah rinciannya lewat tombol Ubah di halaman servis.'}</small></div>
       ${dateTime(today(), clock(), j.done ? 'Tanggal' : 'Tanggal selesai')}${money('amount', j.done ? 'Jumlah dibayar' : 'Dibayar sekarang (kosongkan bila belum)', due)}${walletField(db.wallets[0].id, 'Masuk ke dompet')}
-      ${!j.done && h`<label>Ingatkan servis berikutnya<select name="repeat">${options(REPEAT, j.weeks ? `w${j.weeks}` : `${j.months}`)}</select></label>`}<button class="btn">Simpan</button></form>` };
+      ${!j.done && h`${warrantyField(j)}<label>Ingatkan servis berikutnya<select name="repeat">${options(REPEAT, spanCode(j))}</select></label>`}<button class="btn">Simpan</button></form>` };
   },
 
   pelanggan(id) {
@@ -187,9 +196,10 @@ const PAGES = {
         <button class="btn">Simpan</button>${c.id && h`<button type="button" class="btn danger" data-act="delCustomer" data-id="${c.id}">Hapus pelanggan</button>`}</form>` };
     }
     if (id) {
-      const c = L.find(db.customers, id), jobs = db.jobs.filter(j => j.customerId === c.id).sort((a, b) => b.date.localeCompare(a.date));
+      const c = L.find(db.customers, id), covered = L.warranties(db, c.id), jobs = db.jobs.filter(j => j.customerId === c.id).sort((a, b) => b.date.localeCompare(a.date));
       return { title: 'Detail pelanggan', edit: `#/pelanggan/${c.id}/ubah`, body: h`<div class="card"><h2>${c.name}</h2>${[c.phone, c.address, c.units, c.note].filter(Boolean).map(x => h`<p>${x}</p>`)}</div>
         <div class="actions"><a class="btn" href="#/servis/baru/${c.id}">Buat jadwal</a>${contact(c, '')}</div>
+        ${covered.length > 0 && h`<div class="card"><h2>Garansi</h2>${covered.map(warrantyRow)}</div>`}
         <h2>Riwayat servis (${jobs.length})</h2>${jobs.map(jobCard)}${!jobs.length && empty('Belum ada servis')}` };
     }
     return { title: 'Pelanggan', tab: 'pelanggan', add: '#/pelanggan/baru', body: h`<label>Cari nama, alamat, atau nomor<input type="search" id="search" value="${ui.search}"></label><div id="found">${customerList()}</div>` };
@@ -272,6 +282,7 @@ function jobDetail(j) {
     <div class="card"><h2>Biaya</h2>${j.items.map(i => h`<div class="row"><span class="grow">${i.name}<br><small>${i.qty} x ${L.rp(i.price)}</small></span><b>${L.rp(i.qty * i.price)}</b></div>`)}
       <div class="row"><b class="grow">Total</b><b>${L.rp(L.jobTotal(j))}</b></div>${j.done && h`<div class="row"><span class="grow">Sisa tagihan</span><b>${due ? L.rp(due) : 'Lunas'}</b></div>`}</div>
     ${pays.length > 0 && h`<div class="card"><h2>Pembayaran</h2>${pays.map(payRow)}</div>`}
+    ${L.warrantyEnd(j) && h`<div class="card"><h2>Garansi</h2>${warrantyRow(j)}</div>`}
     ${(!j.done || due > 0) && h`<a class="btn" href="#/selesai/${j.id}">${j.done ? 'Ubah info pembayaran' : 'Selesaikan servis'}</a>`}
     ${j.done && h`<a class="btn ${due > 0 && 'soft'}" href="#/invoice/${j.id}">${icon('doc')}Invoice JPG / PDF</a>`}
     <div class="actions">${contact(c, text)}<a class="btn soft" href="#/pelanggan/${c.id}">Pelanggan</a></div><button class="btn danger" data-act="delJob" data-id="${j.id}">Hapus servis</button>` };
@@ -284,7 +295,7 @@ function jobForm(j) {
   return { title: j.id ? 'Ubah servis' : 'Jadwal servis baru', body: h`<form data-form="job" data-id="${j.id}">
     <label>Pelanggan<select name="customer">${options(db.customers.map(c => [c.id, c.name]), j.customerId)}<option value="0">+ Pelanggan baru</option></select></label>
     <div id="newCustomer" ${db.customers.length > 0 && 'hidden'}><div class="card" style="display:grid;gap:12px"><label>Nama pelanggan<input name="name"></label><label>No. WhatsApp<input name="phone" type="tel"></label>${note('', 'Alamat', 'address')}</div></div>
-    ${j.done ? dateTime(j.done, L.doneTime(db, j) || j.time, 'Tanggal selesai') : dateTime(j.date, j.time)}<label>Unit AC<input name="units" value="${j.units}" placeholder="2 unit Daikin 1 PK"></label>
+    ${j.done ? dateTime(j.done, L.doneTime(db, j) || j.time, 'Tanggal selesai') : dateTime(j.date, j.time)}${j.done && warrantyField(j)}<label>Unit AC<input name="units" value="${j.units}" placeholder="2 unit Daikin 1 PK"></label>
     <div class="card"><h2>Layanan dan sparepart</h2><datalist id="services">${db.services.map(s => h`<option value="${s.name}">`)}</datalist><div id="items">${j.items.map(itemRow)}</div>
       <button type="button" class="btn soft" style="margin-top:12px" data-act="addItem">Tambah baris</button><div class="head" style="padding-top:12px"><span>Total</span><b class="strong" id="total">${L.rp(L.jobTotal(j))}</b></div></div>
     ${note(j.note)}<button class="btn">Simpan</button></form>` };
@@ -399,7 +410,7 @@ const FORM = {
     let customerId = Number(f.get('customer'));
     if (!customerId && !text(f, 'name')) return toast('Isi nama pelanggan baru.');
     if (!customerId) customerId = put(db.customers, null, { name: text(f, 'name'), phone: text(f, 'phone'), address: text(f, 'address'), units: text(f, 'units'), note: '' }).id;
-    put(db.jobs, d.id, { customerId, items, units: text(f, 'units') || L.find(db.customers, customerId).units, note: text(f, 'note'), ...(old?.done ? {} : { ...when(f), done: null }), ...(old ? {} : { months: 3 }) });
+    put(db.jobs, d.id, { customerId, items, units: text(f, 'units') || L.find(db.customers, customerId).units, note: text(f, 'note'), ...(old?.done ? { warranty: warrantyOf(f) } : { ...when(f), done: null }), ...(old ? {} : { months: 3 }) });
     const moved = old?.done && L.changeDone(db, old, when(f));
     ui.jobs = old?.done ? ui.jobs : 'aktif'; done(moved ? `Servis tersimpan. Jadwal berikutnya pindah ke ${L.dateText(moved.date)}` : 'Servis tersimpan');
   },
@@ -407,7 +418,8 @@ const FORM = {
     const j = L.find(db.jobs, d.id), amount = L.digits(f.get('amount'));
     if (inFuture(f)) return;
     if (amount > L.jobDue(db, j)) return toast('Pembayaran melebihi total biaya.');
-    const next = L.completeJob(db, j, { ...when(f), amount, wallet: Number(f.get('wallet')) }, repeatOf(f));
+    j.warranty = warrantyOf(f);
+    const next = L.completeJob(db, j, { ...when(f), amount, wallet: Number(f.get('wallet')) }, spanOf(f.get('repeat')));
     done(next ? `Servis selesai. Berikutnya ${L.dateText(next.date)}` : 'Servis selesai');
   },
   payJob(f, d) {

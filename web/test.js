@@ -105,6 +105,23 @@ eq([...file.matchAll(/(\d{10}) 00000 n/g)].map(m => file.slice(Number(m[1]), Num
 assert(file.includes('/Length 8>>\nstream\n\xff\xd8jpeg\xff\xd9\nendstream') && file.includes('[0 0 595 842]'));
 eq(L.invoiceNo({ id: 131 }), 'INV-0131');
 
+// Garansi: berlaku sampai hari terakhirnya, ikut tanggal selesai, dan tidak terbawa ke jadwal berikutnya.
+const war = JSON.parse(JSON.stringify(db)), served = { ...job, id: 101000, done: null, warranty: { months: 1, weeks: 0 } };
+war.seq = 101000; war.jobs = [served]; war.tx = [];
+eq([L.warrantyEnd(served), L.warranties(war, 101)], [null, []]);
+const after = L.completeJob(war, served, { ...pay, date: '2026-12-31' }, { months: 3 });
+eq([L.warrantyEnd(served), L.warrantyEnd(after), after.warranty], ['2027-01-31', null, null]);
+eq(['2027-01-30', '2027-01-31', '2027-02-01'].map(d => L.warrantyDays(served, d)), [1, 0, -1]);
+L.changeDone(war, served, { date: '2026-12-25', time: '10:00' });
+eq(L.warrantyEnd(served), '2027-01-25');
+const longer = { ...served, id: 101000 - 1, warranty: { months: 0, weeks: 6 } };
+war.jobs.push(longer, { ...served, id: 101000 - 2, customerId: 5 });
+eq(L.warranties(war, 101).map(j => j.id), [100999, 101000]);
+war.jobs.pop();
+assert(L.validBackup(war));
+longer.warranty = { months: '1' };
+assert(!L.validBackup(war));
+
 const copy = () => JSON.parse(JSON.stringify(db));
 assert(L.validBackup(copy()) && L.validBackup(L.fresh()) && L.validBackup(L.demo('2026-12-31')));
 for (const breakIt of [d => delete d.tx, d => { d.tx[0].amount = '1'; }, d => { d.tx[0].wallet = 99; }, d => { d.jobs[0].customerId = 5; }, d => { d.jobs[0].date = '2027-02-31'; },

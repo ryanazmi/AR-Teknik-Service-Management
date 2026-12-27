@@ -73,7 +73,7 @@ const L = (() => {
     j.credit = pay.amount < jobTotal(j);
     if (pay.amount > 0) addPayment(db, j, pay);
     if (!months && !weeks) return null;
-    const next = { ...j, id: newId(db), date: nextDate(pay.date, { months, weeks }), done: null, doneTime: null, credit: false, months, weeks, items: j.items.map(i => ({ ...i })) };
+    const next = { ...j, id: newId(db), date: nextDate(pay.date, { months, weeks }), done: null, doneTime: null, credit: false, warranty: null, months, weeks, items: j.items.map(i => ({ ...i })) };
     db.jobs.push(next);
     return next;
   };
@@ -92,6 +92,12 @@ const L = (() => {
     if (next) next.date = nextDate(date, next);
     return next || null;
   };
+
+  /** Hari terakhir garansi, dihitung dari tanggal selesai supaya ikut benar bila tanggalnya diperbaiki. */
+  const warrantyEnd = j => j.done && j.warranty ? nextDate(j.done, j.warranty) : null;
+  const warrantyDays = (j, today) => Math.round((parse(warrantyEnd(j)) - parse(today)) / 864e5);
+  /** Servis bergaransi milik satu pelanggan, yang paling lama berlaku di atas. */
+  const warranties = (db, customerId) => db.jobs.filter(j => j.customerId === customerId && warrantyEnd(j)).sort((a, b) => warrantyEnd(b).localeCompare(warrantyEnd(a)) || b.id - a.id);
 
   /** Data lama belum menyimpan jam selesai, jadi memakai jam pembayaran pertamanya. */
   const doneTime = (db, j) => j.doneTime || db.tx.find(t => t.jobId === j.id)?.time || '';
@@ -172,7 +178,7 @@ const L = (() => {
         d.services.every(x => str(x.name) && amt(x.price)) &&
         d.customers.every(c => str(c.name) && str(c.phone) && str(c.address) && str(c.units) && str(c.note)) &&
         d.jobs.every(j => has(d.customers, j.customerId) && day(j.date) && clock(j.time) && str(j.units) && str(j.note) && amt(j.months) && opt(j.weeks, amt) &&
-          opt(j.done, day) && opt(j.doneTime, clock) && Array.isArray(j.items) && j.items.every(i => str(i.name) && amt(i.qty) && amt(i.price))) &&
+          opt(j.done, day) && opt(j.doneTime, clock) && opt(j.warranty, w => amt(w.months) && amt(w.weeks)) && Array.isArray(j.items) && j.items.every(i => str(i.name) && amt(i.qty) && amt(i.price))) &&
         d.loans.every(l => ['give', 'get'].includes(l.dir) && str(l.name) && str(l.note) && amt(l.amount) && day(l.date) && opt(l.due || null, day)) &&
         d.tx.every(t => ['in', 'out', 'transfer'].includes(t.type) && amt(t.amount) && day(t.date) && clock(t.time) && str(t.category) && str(t.note) &&
           (t.wallet === 0 ? !!t.loanId : has(d.wallets, t.wallet)) && (t.type !== 'transfer' || has(d.wallets, t.to)) &&
@@ -207,6 +213,6 @@ const L = (() => {
   };
 
   return { iso, parse, addDays, addMonths, monthRange, sum, rp, digits, waNumber, fresh, newId, find, walletChange, walletBalance, newest, walletHistory, inRange, real, totals, byCategory,
-    jobTotal, jobPaid, jobDue, jobStatus, payJob, completeJob, changeDone, doneTime, finishedJobs, customerDebts, loanPaid, loanDue, reminderAt, reminders, nota, invoiceNo, pdf, dateText, validBackup, csv, demo };
+    jobTotal, jobPaid, jobDue, jobStatus, payJob, completeJob, changeDone, warrantyEnd, warrantyDays, warranties, doneTime, finishedJobs, customerDebts, loanPaid, loanDue, reminderAt, reminders, nota, invoiceNo, pdf, dateText, validBackup, csv, demo };
 })();
 if (typeof module !== 'undefined') module.exports = L;
