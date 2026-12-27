@@ -5,6 +5,7 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.NotificationManager
 import android.content.ActivityNotFoundException
+import android.content.ClipData
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
@@ -12,6 +13,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.util.Base64
 import android.view.View
 import android.view.WindowInsetsController
 import android.webkit.JavascriptInterface
@@ -168,6 +170,19 @@ class MainActivity : Activity() {
             val color = Color.parseColor(hex)
             topBar.setBackgroundColor(color)
             window.statusBarColor = color
+        }
+
+        /** Membuka menu bagikan Android untuk invoice, [base64] adalah isi berkasnya. */
+        @JavascriptInterface
+        fun shareFile(name: String, base64: String, type: String) {
+            val uri = try {
+                InvoiceProvider.write(applicationContext, name, Base64.decode(base64, Base64.DEFAULT))
+            } catch (e: IOException) {
+                return runOnUiThread { toast("Gagal membuat berkas, memori mungkin penuh") }
+            }
+            val send = Intent(Intent.ACTION_SEND).setType(type).putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            send.clipData = ClipData.newRawUri(name, uri)
+            runOnUiThread { open(Intent.createChooser(send, "Kirim invoice"), 0) }
         }
 
         @JavascriptInterface

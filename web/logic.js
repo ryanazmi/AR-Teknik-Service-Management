@@ -142,6 +142,20 @@ const L = (() => {
       `Total: ${rp(jobTotal(j))}`, `Dibayar: ${rp(paid)}`, due ? `Sisa: ${rp(due)}` : 'LUNAS', '', 'Terima kasih.',
     ].join('\n');
   };
+  const invoiceNo = j => 'INV-' + String(j.id).padStart(4, '0');
+  /** PDF satu halaman selebar A4 berisi satu gambar JPEG. Masukan dan hasilnya teks biner, satu karakter per byte. */
+  const pdf = (jpeg, w, h) => {
+    const height = Math.round(595 * h / w), stream = (dict, data) => `<<${dict}/Length ${data.length}>>\nstream\n${data}\nendstream`;
+    const parts = [
+      '<</Type/Catalog/Pages 2 0 R>>', '<</Type/Pages/Kids[3 0 R]/Count 1>>',
+      `<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 ${height}]/Resources<</XObject<</I 5 0 R>>>>/Contents 4 0 R>>`,
+      stream('', `595 0 0 ${height} 0 0 cm /I Do`),
+      stream(`/Type/XObject/Subtype/Image/Width ${w}/Height ${h}/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode`, jpeg),
+    ];
+    let out = '%PDF-1.4\n';
+    const at = parts.map((p, i) => { const start = out.length; out += `${i + 1} 0 obj\n${p}\nendobj\n`; return start; });
+    return `${out}xref\n0 6\n0000000000 65535 f \n${at.map(n => String(n).padStart(10, '0') + ' 00000 n \n').join('')}trailer\n<</Size 6/Root 1 0 R>>\nstartxref\n${out.length}\n%%EOF`;
+  };
   const dateText = (s, opt = { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }) => parse(s).toLocaleDateString('id-ID', opt);
 
   /** Berkas cadangan berasal dari luar, jadi bentuk dan hubungan antar datanya diperiksa sebelum menimpa data. */
@@ -193,6 +207,6 @@ const L = (() => {
   };
 
   return { iso, parse, addDays, addMonths, monthRange, sum, rp, digits, waNumber, fresh, newId, find, walletChange, walletBalance, newest, walletHistory, inRange, real, totals, byCategory,
-    jobTotal, jobPaid, jobDue, jobStatus, payJob, completeJob, changeDone, doneTime, finishedJobs, customerDebts, loanPaid, loanDue, reminderAt, reminders, nota, dateText, validBackup, csv, demo };
+    jobTotal, jobPaid, jobDue, jobStatus, payJob, completeJob, changeDone, doneTime, finishedJobs, customerDebts, loanPaid, loanDue, reminderAt, reminders, nota, invoiceNo, pdf, dateText, validBackup, csv, demo };
 })();
 if (typeof module !== 'undefined') module.exports = L;

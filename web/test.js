@@ -98,6 +98,13 @@ const list = L.reminders(rem, new Date(2026, 11, 25, 14, 0));
 eq(list.map(r => [r.id, r.at, r.page]), [[201, '2026-12-25T14:30', 'servis/201'], [200, '2026-12-26T08:00', 'servis/200'], [204, '2026-12-31T08:00', 'pinjaman/204']]);
 eq(list[2].text, 'Tagih ' + L.rp(100000));
 
+// PDF: tiap posisi di tabel xref harus tepat di awal objeknya, kalau tidak pembaca PDF menolaknya.
+const file = L.pdf('\xff\xd8jpeg\xff\xd9', 1240, 1754), xref = Number(file.match(/startxref\n(\d+)/)[1]);
+eq(file.slice(xref, xref + 4), 'xref');
+eq([...file.matchAll(/(\d{10}) 00000 n/g)].map(m => file.slice(Number(m[1]), Number(m[1]) + 7)), [1, 2, 3, 4, 5].map(n => n + ' 0 obj'));
+assert(file.includes('/Length 8>>\nstream\n\xff\xd8jpeg\xff\xd9\nendstream') && file.includes('[0 0 595 842]'));
+eq(L.invoiceNo({ id: 131 }), 'INV-0131');
+
 const copy = () => JSON.parse(JSON.stringify(db));
 assert(L.validBackup(copy()) && L.validBackup(L.fresh()) && L.validBackup(L.demo('2026-12-31')));
 for (const breakIt of [d => delete d.tx, d => { d.tx[0].amount = '1'; }, d => { d.tx[0].wallet = 99; }, d => { d.jobs[0].customerId = 5; }, d => { d.jobs[0].date = '2027-02-31'; },

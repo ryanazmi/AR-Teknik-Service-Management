@@ -230,6 +230,12 @@ const PAGES = {
       ${due > 0 && h`<a class="btn" href="#/pinjaman/${l.id}/bayar">Catat pembayaran</a>`}<button class="btn danger" data-act="delLoan" data-id="${l.id}">Hapus pinjaman</button>` };
   },
 
+  invoice(id) {
+    const j = L.find(db.jobs, id), { url } = drawInvoice(db, j);
+    return { title: 'Invoice ' + L.invoiceNo(j), body: h`<img class="card invoice" src="${url}" alt="Invoice ${L.invoiceNo(j)}, total ${L.rp(L.jobTotal(j))}, sisa ${L.rp(L.jobDue(db, j))}">
+      <div class="actions"><button class="btn" data-act="invoice" data-id="${j.id}" data-type="jpg">${native ? 'Kirim' : 'Unduh'} JPG</button><button class="btn" data-act="invoice" data-id="${j.id}" data-type="pdf">${native ? 'Kirim' : 'Unduh'} PDF</button></div>` };
+  },
+
   pengaturan(page, id) {
     const s = db.settings;
     if (page === 'harga' && id) {
@@ -238,7 +244,8 @@ const PAGES = {
         <button class="btn">Simpan</button>${x.id && h`<button type="button" class="btn danger" data-act="delService" data-id="${x.id}">Hapus</button>`}</form>` };
     }
     if (page === 'harga') return { title: 'Daftar harga', add: '#/pengaturan/harga/baru', body: h`<div class="card">${db.services.map(x => h`<a class="row" href="#/pengaturan/harga/${x.id}"><span class="grow">${x.name}</span><b>${L.rp(x.price)}</b>${icon('next')}</a>`)}</div>` };
-    return { title: 'Pengaturan', tab: 'pengaturan', body: h`<form class="card" data-form="settings"><label>Nama usaha (tampil di nota)<input name="business" value="${s.business}" required></label>
+    return { title: 'Pengaturan', tab: 'pengaturan', body: h`<form class="card" data-form="settings"><label>Nama usaha (tampil di nota dan invoice)<input name="business" value="${s.business}" required></label>
+        <label>No. WhatsApp usaha (tampil di invoice)<input name="phone" type="tel" value="${s.phone}"></label>
         <label>Pengingat servis<select name="lead">${options([[0, 'Tepat saat jadwal'], [60, '1 jam sebelumnya'], [180, '3 jam sebelumnya'], [1440, '1 hari sebelumnya']], s.lead)}</select></label>
         <div role="group" aria-label="Warna tema"><small>Warna tema</small><div class="swatches">${COLORS.map((c, i) => h`<input type="radio" name="color" value="${c}" aria-label="Warna ${i + 1}" style="--c:${c}" ${c === s.color && 'checked'}>`)}</div></div>
         <button class="btn">Simpan</button></form>
@@ -266,6 +273,7 @@ function jobDetail(j) {
       <div class="row"><b class="grow">Total</b><b>${L.rp(L.jobTotal(j))}</b></div>${j.done && h`<div class="row"><span class="grow">Sisa tagihan</span><b>${due ? L.rp(due) : 'Lunas'}</b></div>`}</div>
     ${pays.length > 0 && h`<div class="card"><h2>Pembayaran</h2>${pays.map(payRow)}</div>`}
     ${(!j.done || due > 0) && h`<a class="btn" href="#/selesai/${j.id}">${j.done ? 'Ubah info pembayaran' : 'Selesaikan servis'}</a>`}
+    ${j.done && h`<a class="btn ${due > 0 && 'soft'}" href="#/invoice/${j.id}">${icon('doc')}Invoice JPG / PDF</a>`}
     <div class="actions">${contact(c, text)}<a class="btn soft" href="#/pelanggan/${c.id}">Pelanggan</a></div><button class="btn danger" data-act="delJob" data-id="${j.id}">Hapus servis</button>` };
 }
 const itemRow = i => h`<div class="item"><label>Layanan<input name="item" list="services" value="${i.name}" required></label><label>Jml<input name="qty" type="number" min="1" max="999" value="${i.qty}" required></label>
@@ -321,6 +329,12 @@ const ACT = {
     const w = id => id ? L.find(db.wallets, id).name : '';
     const rows = L.inRange(db, d.from, d.to).sort((a, b) => a.date.localeCompare(b.date)).map(t => [t.date, t.time, { in: 'Masuk', out: 'Keluar', transfer: 'Transfer' }[t.type], t.category, t.note, w(t.wallet), w(t.to), t.amount]);
     download(`laporan-${d.from}-${d.to}.csv`, L.csv([['Tanggal', 'Jam', 'Jenis', 'Kategori', 'Catatan', 'Dompet', 'Ke dompet', 'Jumlah'], ...rows]), 'text/csv');
+  },
+  invoice(d) {
+    const j = L.find(db.jobs, d.id), { url, w, h: height } = drawInvoice(db, j), jpeg = atob(url.split(',')[1]);
+    const isPdf = d.type === 'pdf', bytes = isPdf ? L.pdf(jpeg, w, height) : jpeg;
+    const name = `${L.invoiceNo(j)}.${d.type}`, type = isPdf ? 'application/pdf' : 'image/jpeg';
+    if (native) native.shareFile(name, btoa(bytes), type); else download(name, Uint8Array.from(bytes, x => x.charCodeAt(0)), type);
   },
   backup() { download(`arteknik-cadangan-${today()}.json`, JSON.stringify(db), 'application/json'); },
   restore() { $('#file').click(); },
@@ -424,7 +438,7 @@ const FORM = {
   },
   settings(f) {
     if (!text(f, 'business')) return toast('Isi nama usaha.');
-    Object.assign(db.settings, { business: text(f, 'business'), lead: Number(f.get('lead')), color: f.get('color') });
+    Object.assign(db.settings, { business: text(f, 'business'), phone: text(f, 'phone'), lead: Number(f.get('lead')), color: f.get('color') });
     if (save()) { render(); toast('Pengaturan tersimpan'); }
   },
 };
@@ -470,4 +484,6 @@ function closeOverlay() {
   return false;
 }
 render();
+// Invoice yang dibuka langsung bisa tergambar sebelum logonya siap.
+logo.onload = () => { if (location.hash.startsWith('#/invoice/')) render(); };
 syncReminders();

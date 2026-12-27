@@ -81,9 +81,35 @@ class AppTest {
         assertEquals("file:///android_asset/index.html", url(null))
     }
 
+    @Test fun `invoice bisa dibaca aplikasi lain dan nama aneh ditolak`() {
+        Robolectric.setupContentProvider(InvoiceProvider::class.java, "com.arteknik.app.invoice")
+        val uri = InvoiceProvider.write(app, "INV-0131.pdf", byteArrayOf(1, -1, 3))
+        assertEquals(listOf<Byte>(1, -1, 3), app.contentResolver.openInputStream(uri)!!.use { it.readBytes() }.toList())
+        assertEquals("application/pdf", app.contentResolver.getType(uri))
+        app.contentResolver.query(uri, null, null, null, null)!!.use {
+            it.moveToFirst()
+            assertEquals("INV-0131.pdf", it.getString(0))
+            assertEquals(3, it.getLong(1))
+        }
+        assertThrows(java.io.FileNotFoundException::class.java) { InvoiceProvider.write(app, "../files/arteknik.json", byteArrayOf()) }
+    }
+
+    @Test fun `tombol kirim membuka menu bagikan dengan berkasnya`() {
+        val activity = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        val bridge = shadowOf(activity.window.decorView.findWebView()).getJavascriptInterface("Android")
+        bridge.javaClass.getMethod("shareFile", String::class.java, String::class.java, String::class.java)
+            .apply { isAccessible = true }.invoke(bridge, "INV-0131.jpg", "Af8D", "image/jpeg")
+        @Suppress("DEPRECATION")
+        val send = shadowOf(activity).nextStartedActivity.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)!!
+        assertEquals("image/jpeg", send.type)
+        assertEquals("content://com.arteknik.app.invoice/INV-0131.jpg", send.clipData!!.getItemAt(0).uri.toString())
+        assertTrue(send.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0)
+        assertEquals(listOf<Byte>(1, -1, 3), java.io.File(app.cacheDir, "invoice/INV-0131.jpg").readBytes().toList())
+    }
+
     @Test fun `isi aplikasi web ikut terpaket`() {
         val files = app.assets.list("")!!.toList()
-        assertTrue(files.containsAll(listOf("index.html", "app.js", "logic.js", "style.css")))
+        assertTrue(files.containsAll(listOf("index.html", "app.js", "invoice.js", "logic.js", "style.css")))
         assertTrue("test.js" !in files)
     }
 
