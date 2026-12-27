@@ -16,7 +16,8 @@ const ICONS = {
   home: 'M3 11l9-8 9 8v10h-6v-6H9v6H3z', tool: 'M14.7 6.3a4 4 0 0 0 5 5L11 20a2.8 2.8 0 0 1-4-4l8.7-8.7M14.7 6.3l2.8-2.8a5.5 5.5 0 0 1 3.2 5.2',
   people: 'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21a7 7 0 0 1 14 0M16 3.5a4 4 0 0 1 0 7M18 14.5a7 7 0 0 1 4 6.5', wallet: 'M3 6h16a2 2 0 0 1 2 2v11H5a2 2 0 0 1-2-2zM3 6l12-3v3M16 13h2',
   gear: 'M4 7h10M18 7h2M4 17h2M10 17h10M16 9a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM8 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4z', plus: 'M12 5v14M5 12h14', back: 'M15 5l-7 7 7 7', next: 'M9 5l7 7-7 7',
-  in: 'M12 4v16M5 13l7 7 7-7', out: 'M12 20V4M5 11l7-7 7 7', swap: 'M4 8h15l-4-4M20 16H5l4 4', x: 'M6 6l12 12M18 6L6 18', doc: 'M6 3h8l4 4v14H6zM9 11h6M9 15h6',
+  in: 'M12 4v16M5 13l7 7 7-7', out: 'M12 20V4M5 11l7-7 7 7', swap: 'M4 8h15l-4-4M20 16H5l4 4', x: 'M6 6l12 12M18 6L6 18', eye: 'M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',
+  eyeOff: 'M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM4 4l16 16', doc: 'M6 3h8l4 4v14H6zM9 11h6M9 15h6',
 };
 const icon = n => h`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[n]}"/></svg>`;
 
@@ -153,7 +154,7 @@ const FINANCE = {
 /** Tiap halaman mengembalikan { title, body, tab?, add? }. */
 const PAGES = {
   beranda() {
-    const now = today(), jobs = activeJobs(), count = s => jobs.filter(j => statusOf(j) === s).length;
+    const now = today(), hidden = db.settings.hideBalance, jobs = activeJobs(), count = s => jobs.filter(j => statusOf(j) === s).length;
     const months = [5, 4, 3, 2, 1, 0].map(n => { const m = L.addMonths(now.slice(0, 7) + '-01', -n); return [m, L.totals(db, ...L.monthRange(m))]; });
     const picked = months.find(([m]) => m.slice(0, 7) === ui.day.slice(0, 7)) || months[5];
     const top = Math.max(1, ...months.flatMap(([, t]) => [t.income, t.expense])), unpaid = db.jobs.filter(j => j.done && L.jobDue(db, j));
@@ -162,7 +163,8 @@ const PAGES = {
       ${native && !native.notificationsOn() && h`<div class="card"><p>Notifikasi mati, jadi pengingat servis tidak akan muncul.</p><button class="btn" style="margin-top:10px" data-act="notify">Aktifkan pengingat</button></div>`}
       ${!db.customers.length && !db.tx.length && h`<div class="card"><h2>Selamat datang</h2><p class="muted" style="margin:6px 0 12px">Mulai dengan menambah jadwal servis, atau lihat dulu dengan data contoh.</p>
         <div class="actions"><a class="btn" href="#/servis/baru">Tambah servis</a><button class="btn soft" data-act="demo">Isi data contoh</button></div></div>`}
-      <div class="card hero"><small>Total saldo</small><b>${L.rp(L.sum(db.wallets, w => L.walletBalance(db, w.id)))}</b></div>
+      <div class="card hero head"><div><small>Total saldo</small><b>${hidden ? 'Rp ••••••' : L.rp(L.sum(db.wallets, w => L.walletBalance(db, w.id)))}</b></div>
+        <button class="icon" data-act="hideBalance" aria-label="${hidden ? 'Tampilkan' : 'Sembunyikan'} saldo">${icon(hidden ? 'eyeOff' : 'eye')}</button></div>
       <div class="grid">${stat('Terlambat', count('terlambat'), '#B3261E')}${stat('Servis hari ini', count('hari ini'), '#B26A00')}${stat('7 hari ke depan', count('7 hari'), '#1477C9')}${stat('Pelanggan', db.customers.length, '#12395B')}</div>
       ${unpaid.length > 0 && h`<button class="card head" data-act="ui" data-key="jobs" data-value="tagihan" data-go="servis"><span>Tagihan belum dibayar (${unpaid.length})</span><b class="strong">${L.rp(L.sum(unpaid, j => L.jobDue(db, j)))}</b></button>`}
       <section class="card"><h2>Arus kas 6 bulan</h2><small><i class="dot" style="--c:var(--in)"></i>Pemasukan &nbsp; <i class="dot" style="--c:var(--out)"></i>Pengeluaran</small>
@@ -333,6 +335,7 @@ const ACT = {
   dial() { dial = !dial; render(); },
   ui(d) { ui[d.key] = d.value; if (d.go) location.hash = '#/' + d.go; else { const y = $('main').scrollTop; render(); if (['day', 'wallet'].includes(d.key)) $('main').scrollTop = y; } },
   shift(d) { const n = Number(d.value); ui.day = ui.mode === 'day' ? L.addDays(ui.day, n) : L.addMonths(ui.day.slice(0, 7) + '-01', n); render(); },
+  hideBalance() { db.settings.hideBalance = !db.settings.hideBalance; if (save()) { const y = $('main').scrollTop; render(); $('main').scrollTop = y; } },
   demo() { db = L.demo(today()); if (save()) render(); },
   addItem() { $('#items').insertAdjacentHTML('beforeend', itemRow({ name: '', qty: 1, price: 0 }).html); },
   delItem(d, el) { if (app.querySelectorAll('.item').length > 1) { el.closest('.item').remove(); total(); } else toast('Minimal satu layanan.'); },

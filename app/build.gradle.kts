@@ -9,8 +9,8 @@ android {
         applicationId = "com.arteknik.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 6
-        versionName = "2.4"
+        versionCode = 7
+        versionName = "2.5"
     }
     // Aplikasi web yang sama dengan pratinjau di browser.
     sourceSets["main"].assets.directories.add("../web")
